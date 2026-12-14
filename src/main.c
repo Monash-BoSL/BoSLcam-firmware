@@ -72,7 +72,7 @@ struct status_t status_g = {
                                 .time_wall = 0,             /* updated by capture_f() */
                                 .battery_voltage = -1,      /* updated by capture_f() */
                                 .captures = 0,              /* updated by capture_worker() */ 
-                                .network_capture_count = -1,/* updated by capture_worker() */ 
+                                .network_capture_count = -1,/* updated by capture_worker() */
                                 .time_src = NO_TIME,        /* updated by time_source_stats_async() */
                                 .mccmnc = "\0\0\0\0\0\0\0", /* updated by modem.c */
                                 .rsrq = 0xFF,               /* updated by modem.c */
@@ -335,8 +335,8 @@ void capture_worker_f(void *p1, void *p2, void *p3){
         if (!k_msgq_get(&capture_q, &capture_task, K_FOREVER)){ // always 0 for K_FOREVER unless queue is purged
             LOG_INF("new capture task received! "); 
             if(capture_task.trigger == NETWORK_TRIGGER){ /* for whatever reason this needs to happen in the main thread */
-                if(http_ep_g.host == NULL){
-                    LOG_ERR("no host configured for network trigger!");
+                if(!http_ep_g.host || !mcfg.trig_cfg.network_site || mcfg.trig_cfg.network_site[0] != '/'){
+                    LOG_ERR("invalid host or path for network trigger");
                     continue;
                 }
                 /*
@@ -348,28 +348,34 @@ void capture_worker_f(void *p1, void *p2, void *p3){
                     continue;
                 }
 
-                uint32_t network_count;
+                uint32_t raw_count;
                 ret = http_get_uint32(
                     &http_ep_g,
                     mcfg.trig_cfg.network_site,
-                    &network_count);
+                    &raw_count);
                 if (ret) {
                     LOG_ERR("HTTP counter read failed (%d)", ret);
                     continue;
                 }
-
-                if (status_g.network_capture_count < 0) {
-                    status_g.network_capture_count = network_count;
-                    LOG_INF("initial network capture count %u", network_count);
+                if (raw_count > INT32_MAX) {
+                    LOG_ERR("network capture count out of range (%u)", raw_count);
                     continue;
                 }
 
+                const int32_t network_count = (int32_t)raw_count;
+                if (status_g.network_capture_count < 0) {
+                    status_g.network_capture_count = network_count;
+                    LOG_INF("initial network capture count %d", network_count);
+                    continue;
+                }
+
+                /* A lower reading must not re-arm a previously seen trigger. */
                 if (network_count <= status_g.network_capture_count) {
                     LOG_INF("no new network capture");
                     continue;
                 }
 
-                LOG_INF("new network capture available %u -> %u",
+                LOG_INF("new network capture available %d -> %d",
                         status_g.network_capture_count,
                         network_count);
                 status_g.network_capture_count = network_count;

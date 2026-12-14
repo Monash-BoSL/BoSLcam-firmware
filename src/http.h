@@ -6,20 +6,20 @@
 
 #include <net/socket.h>
 
-
-#define HTTP_RECV_BUF_SIZE 1024
-
+/* Zephyr reuses the receive buffer. Keep only the decoded counter and whitespace. */
+#define HTTP_RECV_BUF_SIZE 512
+#define HTTP_BODY_SIZE 32
 
 struct http_endpoint {
     const char* host;
-    uint16_t port;
-
     struct sockaddr_in addr;
     bool addr_valid;
+    bool literal_ip;
 
     uint8_t recv_buf[HTTP_RECV_BUF_SIZE];
-    size_t recv_len;
-    int status;
+    char body[HTTP_BODY_SIZE];
+    size_t body_len;
+    uint16_t status;
     bool truncated;
 };
 
